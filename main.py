@@ -22,16 +22,17 @@ SMOOTHING = 0.3
 cursor_x, cursor_y = screen_w / 2, screen_h / 2
 
 # --- Touch settings ---
-PINCH_ON = 0.25        # closer than this = start touching
-PINCH_OFF = 0.35       # farther than this = stop touching
-MOVE_THRESHOLD = 0.03  # how far you must move while pinched before it counts as scrolling
-SCROLL_SPEED = 40      # bigger = faster scrolling
+PINCH_ON = 0.30        # closer than this = start touching
+PINCH_OFF = 0.40       # farther than this = stop touching
+MOVE_THRESHOLD = 0.04  # how far the KNUCKLE must move before it counts as scrolling
+SCROLL_SPEED = 10      # bigger = faster scrolling
 
 touching = False
 scrolling = False
 touch_start_y = 0
 last_y = 0
 scroll_leftover = 0.0
+status = "hover"
 
 
 def distance(a, b):
@@ -58,37 +59,46 @@ while True:
         mp_draw.draw_landmarks(frame, hand, mp_hands.HAND_CONNECTIONS)
         lm = hand.landmark
         tip, thumb = lm[8], lm[4]
+        knuckle = lm[9]  # base of the middle finger: stays still when you pinch
 
         # --- Is the user pinching? ---
-        hand_size = distance(lm[0], lm[9])        # wrist to middle-finger base
-        pinch = distance(tip, thumb) / hand_size  # pinch size relative to the hand
+        hand_size = distance(lm[0], lm[9])
+        pinch = distance(tip, thumb) / hand_size
 
         if not touching and pinch < PINCH_ON:
-            # Finger just "touched the screen"
             touching = True
             scrolling = False
-            touch_start_y = tip.y
-            last_y = tip.y
+            touch_start_y = knuckle.y
+            last_y = knuckle.y
+            status = "touching"
 
         elif touching and pinch > PINCH_OFF:
-            # Finger just "lifted off the screen"
             touching = False
             if not scrolling:
-                pyautogui.click()  # it was a tap
+                pyautogui.click()
+                status = "CLICK!"
+                print("Clicked at", int(cursor_x), int(cursor_y))
+            else:
+                status = "hover"
 
-        # --- While touching: scroll if the hand moves ---
+        # --- While touching: scroll if the whole hand moves ---
         if touching:
-            if abs(tip.y - touch_start_y) > MOVE_THRESHOLD:
+            if abs(knuckle.y - touch_start_y) > MOVE_THRESHOLD:
                 scrolling = True
             if scrolling:
-                scroll_leftover += (tip.y - last_y) * SCROLL_SPEED * 10
+                move = knuckle.y - last_y
+                scroll_leftover += move * SCROLL_SPEED * 10
                 amount = int(scroll_leftover)
                 if amount != 0:
                     pyautogui.scroll(amount)
                     scroll_leftover -= amount
-            last_y = tip.y
+                if move < 0:
+                    status = "scrolling UP (hand moving up)"
+                elif move > 0:
+                    status = "scrolling DOWN (hand moving down)"
+            last_y = knuckle.y
 
-        # --- Not touching: move the cursor like before ---
+        # --- Not touching: move the cursor ---
         else:
             box_x = min(max((tip.x - MARGIN) / (1 - 2 * MARGIN), 0), 1)
             box_y = min(max((tip.y - MARGIN) / (1 - 2 * MARGIN), 0), 1)
@@ -99,6 +109,12 @@ while True:
         # Pink dot = hovering, green dot = touching
         color = (0, 255, 0) if touching else (255, 0, 255)
         cv2.circle(frame, (int(tip.x * w), int(tip.y * h)), 14, color, cv2.FILLED)
+
+        # Debug text: what the app sees
+        cv2.putText(frame, f"pinch: {pinch:.2f}", (20, 50),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 255), 3)
+        cv2.putText(frame, status, (20, 100),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 255), 3)
 
     cv2.imshow("Hand Control", frame)
     if cv2.waitKey(1) & 0xFF == ord("q"):
