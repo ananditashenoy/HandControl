@@ -85,7 +85,9 @@ while True:
         if touching:
             if abs(knuckle.y - touch_start_y) > MOVE_THRESHOLD:
                 scrolling = True
-            if scrolling:
+            # Only scroll while fully pinched, so relaxing your fingers
+            # on the way back doesn't scroll the page the other way.
+            if scrolling and pinch < PINCH_ON:
                 move = knuckle.y - last_y
                 scroll_leftover += move * SCROLL_SPEED * 10
                 amount = int(scroll_leftover)
